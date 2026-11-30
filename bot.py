@@ -1,9 +1,11 @@
 from telegram import Update
-from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ContextTypes
+from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ContextTypes, CommandHandler
 
 from gpt import ChatGptService
 from util import (load_message, send_text, send_image, show_main_menu,
-                  default_callback_handler)
+                  default_callback_handler, load_prompt)
+
+from config import credentials
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -20,13 +22,26 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # 'command': 'button text'
 
     })
+async def random(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_image(update, context, 'random')
 
+    text = load_message('random')
+    msg = await send_text(update, context, text)
 
-chat_gpt = ChatGptService('ChatGPT TOKEN')
-app = ApplicationBuilder().token('Telegram TOKEN').build()
+    prompt = load_prompt('random')
+    chat_gpt.set_prompt(prompt)
+    response = await chat_gpt.send_message_list()
+
+    await msg.edit_text(response)
+
+chat_gpt = ChatGptService(credentials.chat_gpt_token)
+app = ApplicationBuilder().token(credentials.telegram_token).build()
 
 # Зареєструвати обробник команди можна так:
 # app.add_handler(CommandHandler('command', handler_func))
+app.add_handler(CommandHandler('start', start))
+app.add_handler(CommandHandler('random', random))
+
 
 # Зареєструвати обробник колбеку можна так:
 # app.add_handler(CallbackQueryHandler(app_button, pattern='^app_.*'))
