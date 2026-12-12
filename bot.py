@@ -10,13 +10,6 @@ from telegram.ext import filters
 
 chat_states = {}
 gpt_services = {}
-talk_prompts = {
-    "1": "talk_cobain",
-    "2": "talk_queen",
-    "3": "talk_tolkien",
-    "4": "talk_nietzsche",
-    "5": "talk_hawking"
-}
 names = {
     "talk_cobain": "Куртом Кобейном",
     "talk_queen": "королевою Єлизаветою II",
@@ -24,7 +17,6 @@ names = {
     "talk_nietzsche": "Фрідріхом Ніцше",
     "talk_hawking": "Стівеном Гокінгом"
 }
-
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_states[update.effective_chat.id] =  "DEFAULT"
@@ -83,12 +75,12 @@ async def gpt(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def plain_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if chat_states[update.effective_chat.id] == "GPT":
         await talk_to_gpt(update, context)
-    elif chat_states[update.effective_chat.id] == "TALK_CHOICE":
-        await plain_text_handler_talk(update, context)
 
 async def talk_to_gpt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     response = await gpt_services[update.effective_user.id].add_message(update.message.text)
-    await send_text(update, context, response)
+    await send_text_buttons(update, context, response, {
+        "random_exit": "Закінчити",
+    })
 
 async def talk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     gpt_services[update.effective_user.id] = ChatGptService(credentials.chat_gpt_token)
@@ -96,14 +88,23 @@ async def talk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_states[update.effective_chat.id] = "TALK_CHOICE"
 
     await send_image(update, context, "talk")
-    await send_text(update, context, load_message("talk"))
+    await send_text_buttons(update, context, load_message("talk"), {
+        "talk_cobain": "1",
+        "talk_queen": "2",
+        "talk_tolkien": "3",
+        "talk_nietzsche": "4",
+        "talk_hawking": "5"
+    })
 
 async def plain_text_handler_talk(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    users_choice = update.message.text.strip()
-    if not users_choice.isdecimal() or int(users_choice) not in range(1, 6):
-        await send_text(update, context, "Оберіть число від 1 до 5")
+    query = update.callback_query
+    await query.answer()
+
+    if chat_states.get(update.effective_chat.id) != "TALK_CHOICE":
         return
-    prompt_name = talk_prompts.get(users_choice)
+
+    prompt_name = query.data
+
     prompt = load_prompt(prompt_name)
     name = names.get(prompt_name)
 
@@ -111,7 +112,9 @@ async def plain_text_handler_talk(update: Update, context: ContextTypes.DEFAULT_
 
     chat_states[update.effective_chat.id] = "GPT"
 
-    await send_image(update, context, talk_prompts.get(users_choice))
+    await query.edit_message_reply_markup(reply_markup=None)
+
+    await send_image(update, context, prompt_name)
 
     await send_text(update, context, f"Можеш починати розмову з {name}! 💬")
 
@@ -130,5 +133,7 @@ app.add_handler(MessageHandler(filters.TEXT, plain_text_handler))
 # Зареєструвати обробник колбеку можна так:
 # app.add_handler(CallbackQueryHandler(app_button, pattern="^app_.*"))
 app.add_handler(CallbackQueryHandler(random_buttons, pattern="^random.*"))
+app.add_handler(CallbackQueryHandler(plain_text_handler_talk, pattern="^talk.*"))
+
 app.add_handler(CallbackQueryHandler(default_callback_handler))
 app.run_polling()
