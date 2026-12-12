@@ -1,13 +1,15 @@
 from telegram import Update
-from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ContextTypes, CommandHandler
+from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ContextTypes, CommandHandler, MessageHandler
 
 from gpt import ChatGptService
 from util import (load_message, send_text, send_image, show_main_menu,
                   default_callback_handler, load_prompt, send_text_buttons)
 
 from config import credentials
+from telegram.ext import filters
 
 chat_states = {}
+gpt_services = {}
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_states[update.effective_chat.id] =  "DEFAULT"
@@ -57,6 +59,16 @@ async def random_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         await start(update, context)
 
+async def gpt(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    gpt_services[update.effective_user.id] = ChatGptService(credentials.chat_gpt_token)
+    chat_states[update.effective_chat.id] = "GPT"
+    await send_image(update, context, "gpt")
+    await send_text(update, context, load_message("gpt"))
+
+async def plain_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if chat_states[update.effective_chat.id] == "GPT":
+        response = await gpt_services[update.effective_user.id].add_message(update.message.text)
+        await send_text(update, context, response)
 
 chat_gpt = ChatGptService(credentials.chat_gpt_token)
 app = ApplicationBuilder().token(credentials.telegram_token).build()
@@ -65,7 +77,9 @@ app = ApplicationBuilder().token(credentials.telegram_token).build()
 # app.add_handler(CommandHandler("command", handler_func))
 app.add_handler(CommandHandler("start", start))
 app.add_handler(CommandHandler("random", random))
+app.add_handler(CommandHandler("gpt", gpt))
 
+app.add_handler(MessageHandler(filters.TEXT, plain_text_handler))
 
 # Зареєструвати обробник колбеку можна так:
 # app.add_handler(CallbackQueryHandler(app_button, pattern="^app_.*"))
