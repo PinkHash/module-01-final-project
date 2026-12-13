@@ -17,6 +17,11 @@ names = {
     "talk_nietzsche": "Фрідріхом Ніцше",
     "talk_hawking": "Стівеном Гокінгом"
 }
+topics = {
+        "quiz_prog": "🐍 Мова Python",
+        "quiz_math": "🔢 Математика",
+        "quiz_biology": "🧬 Біологія",
+    }
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_states[update.effective_chat.id] =  "DEFAULT"
@@ -75,6 +80,8 @@ async def gpt(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def plain_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if chat_states[update.effective_chat.id] == "GPT":
         await talk_to_gpt(update, context)
+    elif chat_states[update.effective_chat.id] == "QUIZ":
+        await quiz_answer(update, context)
 
 async def talk_to_gpt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     response = await gpt_services[update.effective_user.id].add_message(update.message.text)
@@ -118,6 +125,55 @@ async def plain_text_handler_talk(update: Update, context: ContextTypes.DEFAULT_
 
     await send_text(update, context, f"Можеш починати розмову з {name}! 💬")
 
+async def quiz(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.chat_data["correct_answers"] = 0
+    context.chat_data["quiz_topic"] = None
+    gpt_services[update.effective_user.id] = ChatGptService(credentials.chat_gpt_token)
+    chat_states[update.effective_chat.id] = "QUIZ"
+    prompt = load_prompt("quiz")
+    gpt_services[update.effective_user.id].set_prompt(prompt)
+    await send_image(update, context, "quiz")
+    await send_text_buttons(update, context, load_message("quiz"), {
+        "quiz_prog": "🐍 Мова Python",
+        "quiz_math": "🔢 Математика",
+        "quiz_biology": "🧬 Біологія",
+        "quiz_exit": "Головне меню"
+    })
+
+async def quiz_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if chat_states[update.effective_chat.id] != "QUIZ":
+        return
+    await query.edit_message_reply_markup(reply_markup=None)
+
+    if query.data == "quiz_exit":
+        await start(update, context)
+        return
+
+    if query.data in topics:
+        context.chat_data["quiz_topic"] = topics.get(query.data)
+
+    topic = context.chat_data["quiz_topic"]
+
+    response = await gpt_services[update.effective_user.id].add_message(query.data)
+    await send_text_buttons(update, context, f"Гарний вибір! Ви обрали тему: {topic}\n\n{response}", {
+        "quiz_exit": "Головне меню"
+    })
+
+async def quiz_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    response = await gpt_services[update.effective_user.id].add_message(update.message.text)
+
+    if response.strip().startswith("Правильно!"):
+        context.chat_data["correct_answers"] += 1
+
+    score = context.chat_data["correct_answers"]
+
+    await send_text_buttons(update, context, f"{response}\n\nРахунок: {score}", {
+        "quiz_more": "Ще",
+        "quiz_exit": "Головне меню"
+    })
+
 chat_gpt = ChatGptService(credentials.chat_gpt_token)
 app = ApplicationBuilder().token(credentials.telegram_token).build()
 
@@ -127,6 +183,7 @@ app.add_handler(CommandHandler("start", start))
 app.add_handler(CommandHandler("random", random))
 app.add_handler(CommandHandler("gpt", gpt))
 app.add_handler(CommandHandler("talk", talk))
+app.add_handler(CommandHandler("quiz", quiz))
 
 app.add_handler(MessageHandler(filters.TEXT, plain_text_handler))
 
@@ -134,6 +191,7 @@ app.add_handler(MessageHandler(filters.TEXT, plain_text_handler))
 # app.add_handler(CallbackQueryHandler(app_button, pattern="^app_.*"))
 app.add_handler(CallbackQueryHandler(random_buttons, pattern="^random.*"))
 app.add_handler(CallbackQueryHandler(plain_text_handler_talk, pattern="^talk.*"))
+app.add_handler(CallbackQueryHandler(quiz_buttons, pattern="^quiz.*"))
 
 app.add_handler(CallbackQueryHandler(default_callback_handler))
 app.run_polling()
